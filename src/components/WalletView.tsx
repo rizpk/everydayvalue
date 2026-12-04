@@ -25,7 +25,7 @@ const HoldingCard: React.FC<{
   const buyingPowerPct =
     change24h != null ? (Math.abs(change24h) / (100 + change24h)) * 100 : null;
 
-  const whatIfLine = (w: { costThen: number; valueNow: number; gainPct: number } | null, when: string) => {
+  const whatIfLine = (w: { costThen: number; valueNow: number; gainPct: number; note?: string } | null, when: string) => {
     if (!w) return null;
     const up = w.gainPct >= 0;
     return (
@@ -33,6 +33,7 @@ const HoldingCard: React.FC<{
         If you&rsquo;d bought your {amount.toLocaleString(undefined, { maximumFractionDigits: 2 })} {symbol}{' '}
         {when}, it would have cost {formatUsd(w.costThen)} — today it&rsquo;s worth {formatUsd(w.valueNow)},{' '}
         {up ? 'up' : 'down'} {Math.abs(w.gainPct).toFixed(1)}%.
+        {w.note && <> ({w.note}.)</>}
       </div>
     );
   };
@@ -154,6 +155,7 @@ export const WalletView: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [holdings, setHoldings] = useState<WalletHolding[]>([]);
+  const [hiddenStables, setHiddenStables] = useState(0);
   const [insights, setInsights] = useState<Record<string, HoldingInsight>>({});
   const [insightsPending, setInsightsPending] = useState<Record<string, boolean>>({});
   const [checked, setChecked] = useState<TokenInfo | null>(null);
@@ -193,7 +195,7 @@ export const WalletView: React.FC = () => {
     };
   }, [checked, ticks]);
 
-  const loadInsights = async (list: { key: string; cgId: string; amount: number }[]) => {
+  const loadInsights = async (list: { key: string; cgId: string; amount: number; priceUsd: number }[]) => {
     const pending: Record<string, boolean> = {};
     list.forEach((h) => {
       pending[h.key] = true;
@@ -204,7 +206,7 @@ export const WalletView: React.FC = () => {
       const results = await Promise.all(
         batch.map(async (h) => {
           try {
-            return [h.key, await getHoldingInsightLive(h.cgId, h.amount)] as const;
+            return [h.key, await getHoldingInsightLive(h.cgId, h.amount, h.priceUsd)] as const;
           } catch {
             return [h.key, null] as const;
           }
@@ -224,7 +226,9 @@ export const WalletView: React.FC = () => {
         });
         return next;
       });
-      if (i + 2 < list.length) await new Promise((r) => setTimeout(r, 300));
+      // One chart call per holding now (not four), but the public tier
+      // still rate-limits bursts — pause between batches.
+      if (i + 2 < list.length) await new Promise((r) => setTimeout(r, 1000));
     }
   };
 
@@ -233,14 +237,16 @@ export const WalletView: React.FC = () => {
     setError(null);
     setLoaded(false);
     setInsights({});
+    setHiddenStables(0);
     setChecked(null);
     try {
-      const h = await getWalletHoldingsLive(address);
+      const { holdings: h, hiddenStableCount } = await getWalletHoldingsLive(address);
       setHoldings(h);
+      setHiddenStables(hiddenStableCount);
       setLoaded(true);
       const withCg = h
         .filter((x) => x.coingeckoId)
-        .map((x) => ({ key: x.mint, cgId: x.coingeckoId as string, amount: x.amount }));
+        .map((x) => ({ key: x.mint, cgId: x.coingeckoId as string, amount: x.amount, priceUsd: x.priceUsd }));
       if (withCg.length > 0) void loadInsights(withCg);
     } catch (e: any) {
       setError(e?.message ?? 'Could not load this wallet.');
@@ -272,7 +278,7 @@ export const WalletView: React.FC = () => {
     setChecked(t);
     const key = `check:${t.id}`;
     const amount = 100 / t.priceUsd;
-    void loadInsights([{ key, cgId: t.id, amount }]);
+    void loadInsights([{ key, cgId: t.id, amount, priceUsd: t.priceUsd }]);
   };
 
   return (
@@ -335,9 +341,19 @@ export const WalletView: React.FC = () => {
             {holdings.length === 0 ? (
               <Card style={{ background: colors.bgElevated }}>
                 <div style={{ fontSize: 14, color: colors.textSecondary, lineHeight: 1.6 }}>
-                  This wallet holds nothing we could price right now — it may be empty, or it may hold tokens
-                  too new to have a public price yet. Nothing here is a guess: if we can't see a holding, we
-                  don't show one.
+                  {hiddenStables > 0 ? (
+                    <>
+                      This wallet only holds stablecoins ({hiddenStables} hidden) — dollar-pegged tokens
+                      whose value barely moves, so there is nothing here to translate. Nothing else was
+                      found to show.
+                    </>
+                  ) : (
+                    <>
+                      This wallet holds nothing we could price right now — it may be empty, or it may hold tokens
+                      too new to have a public price yet. Nothing here is a guess: if we can't see a holding, we
+                      don't show one.
+                    </>
+                  )}
                 </div>
               </Card>
             ) : (
@@ -363,6 +379,13 @@ export const WalletView: React.FC = () => {
                     <div style={{ fontSize: 12.5, color: 'rgba(255,255,255,0.8)', marginTop: 10 }}>
                       {holdings.length} holding{holdings.length === 1 ? '' : 's'} priced live. Tokens we can't
                       price are left out rather than guessed.
+                      {hiddenStables > 0 && (
+                        <>
+                          {' '}Stablecoins hidden ({hiddenStables}) — dollar-pegged tokens like USDC aren&rsquo;t
+                          shown: their value barely moves, so there&rsquo;s nothing to translate, and they
+                          don&rsquo;t count toward the total above.
+                        </>
+                      )}
                     </div>
                   </div>
                 </Card>
