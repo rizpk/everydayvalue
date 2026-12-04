@@ -45,7 +45,10 @@ export interface WalletHolding {
   amount: number;
   priceUsd: number;
   valueUsd: number;
-  change24h: number;
+  /** 24h change in % — null when no venue publishes one (shown as "—", never 0). */
+  change24h: number | null;
+  /** CoinGecko id when GeckoTerminal knows one — needed for history/volatility. */
+  coingeckoId?: string | null;
 }
 
 const TOKEN_CATALOG: { id: string; symbol: string; name: string; rank: number | null; basePrice: number }[] = [
