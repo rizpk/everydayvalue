@@ -184,9 +184,11 @@ export function getWalletHoldings(_address: string): WalletHolding[] {
 }
 
 export function formatRelatableAmount(usd: number): string {
-  if (usd <= 15) return `a couple of coffees ($${usd})`;
-  if (usd <= 60) return `a nice dinner out ($${usd})`;
-  if (usd <= 150) return `a week of groceries ($${usd})`;
-  if (usd <= 500) return `a tank of gas for a month ($${usd})`;
-  return `a paycheck's worth ($${usd.toLocaleString()})`;
+  // Round the parenthetical — the raw float printed as $211.14442396732994.
+  const shown = usd >= 1000 ? usd.toLocaleString(undefined, { maximumFractionDigits: 0 }) : usd.toFixed(2);
+  if (usd <= 15) return `a couple of coffees ($${shown})`;
+  if (usd <= 60) return `a nice dinner out ($${shown})`;
+  if (usd <= 150) return `a week of groceries ($${shown})`;
+  if (usd <= 500) return `a tank of gas for a month ($${shown})`;
+  return `a paycheck's worth ($${shown})`;
 }
